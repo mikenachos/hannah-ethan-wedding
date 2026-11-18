@@ -552,11 +552,109 @@ function initRSVPPageForm() {
    6. ADMIN SUITE CONTROLLER
    ========================================================================== */
 
+let currentHouseholdQuickFilter = 'missing';
+
 function initAdminConsole() {
   renderAdminStats();
+  renderHouseholdTable();
   renderAdminTable();
 
-  // Attach filter event listeners to trigger redraw on typing/selection
+  // View Switcher Tabs
+  const tabHouseholds = document.getElementById('tab-btn-households');
+  const tabInvitees = document.getElementById('tab-btn-invitees');
+  const viewHouseholds = document.getElementById('view-households-container');
+  const viewInvitees = document.getElementById('view-invitees-container');
+  const householdActions = document.getElementById('household-actions-bar');
+  const inviteeActions = document.getElementById('invitee-actions-bar');
+
+  if (tabHouseholds && tabInvitees) {
+    tabHouseholds.addEventListener('click', () => {
+      tabHouseholds.classList.add('active');
+      tabInvitees.classList.remove('active');
+      if (viewHouseholds) viewHouseholds.style.display = 'block';
+      if (viewInvitees) viewInvitees.style.display = 'none';
+      if (householdActions) householdActions.style.display = 'flex';
+      if (inviteeActions) inviteeActions.style.display = 'none';
+      renderHouseholdTable();
+    });
+
+    tabInvitees.addEventListener('click', () => {
+      tabInvitees.classList.add('active');
+      tabHouseholds.classList.remove('active');
+      if (viewHouseholds) viewHouseholds.style.display = 'none';
+      if (viewInvitees) viewInvitees.style.display = 'block';
+      if (householdActions) householdActions.style.display = 'none';
+      if (inviteeActions) inviteeActions.style.display = 'flex';
+      renderAdminTable();
+    });
+  }
+
+  // Quick Filters for Households
+  document.querySelectorAll('.quick-filter-pill').forEach(pill => {
+    pill.addEventListener('click', () => {
+      document.querySelectorAll('.quick-filter-pill').forEach(p => p.classList.remove('active'));
+      pill.classList.add('active');
+      currentHouseholdQuickFilter = pill.getAttribute('data-filter') || 'all';
+
+      const statusSelect = document.getElementById('filter-hh-status');
+      if (statusSelect) {
+        if (currentHouseholdQuickFilter === 'missing') statusSelect.value = 'missing';
+        else if (currentHouseholdQuickFilter === 'completed') statusSelect.value = 'completed';
+        else statusSelect.value = '';
+      }
+      renderHouseholdTable();
+    });
+  });
+
+  // Household column filters
+  const hhFilterIds = ['filter-hh-name', 'filter-hh-status', 'filter-hh-address', 'filter-hh-member', 'filter-hh-contact', 'filter-hh-tier'];
+  hhFilterIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', () => {
+        if (id === 'filter-hh-status') {
+          const val = el.value;
+          currentHouseholdQuickFilter = val || 'all';
+          document.querySelectorAll('.quick-filter-pill').forEach(p => {
+            if (p.getAttribute('data-filter') === currentHouseholdQuickFilter) p.classList.add('active');
+            else p.classList.remove('active');
+          });
+        }
+        renderHouseholdTable();
+      });
+    }
+  });
+
+  // Copy Missing Emails Button
+  const copyMissingEmailsBtn = document.getElementById('btn-copy-missing-emails');
+  if (copyMissingEmailsBtn) {
+    copyMissingEmailsBtn.addEventListener('click', async () => {
+      const list = await getGuestList();
+      const missingEmails = [];
+      list.forEach(g => {
+        if (!g.infoCompleted && (!g.address || !g.address.street)) {
+          if (g.email && g.email.trim() && g.tier !== GUEST_TIERS.ADMIN) {
+            missingEmails.push(g.email.trim());
+          }
+        }
+      });
+      const uniqueEmails = [...new Set(missingEmails)];
+      if (uniqueEmails.length === 0) {
+        showToast('NO MISSING OUTREACH EMAILS FOUND');
+        return;
+      }
+      await navigator.clipboard.writeText(uniqueEmails.join(', '));
+      showToast(`COPIED ${uniqueEmails.length} OUTREACH EMAILS TO CLIPBOARD`);
+    });
+  }
+
+  // Export Households CSV Button
+  const exportHouseholdsBtn = document.getElementById('btn-export-households-csv');
+  if (exportHouseholdsBtn) {
+    exportHouseholdsBtn.addEventListener('click', exportHouseholdsCSV);
+  }
+
+  // Attach filter event listeners for Individual Invitee Table
   const filterElements = [
     'filter-household', 'filter-name', 'filter-email', 'filter-mobile',
     'filter-address', 'filter-tier', 'filter-registry', 'filter-rsvp', 'filter-completed',
@@ -607,6 +705,7 @@ function initAdminConsole() {
         showToast(`ADDED GUEST: ${firstName.toUpperCase()} ${lastName.toUpperCase()}`);
         addGuestForm.reset();
         await renderAdminStats();
+        await renderHouseholdTable();
         await renderAdminTable();
       } else {
         showToast(`ERROR: ${res.message.toUpperCase()}`);
@@ -632,6 +731,7 @@ function initAdminConsole() {
         showToast(res.message.toUpperCase());
         csvPasteArea.value = '';
         await renderAdminStats();
+        await renderHouseholdTable();
         await renderAdminTable();
       } else {
         showToast(`ERROR: ${res.message.toUpperCase()}`);
@@ -687,10 +787,194 @@ async function renderAdminStats() {
   const totalGuestsEl = document.getElementById('stat-total-guests');
   const weekendCountEl = document.getElementById('stat-weekend-count');
   const rsvpAcceptedEl = document.getElementById('stat-rsvp-accepted');
+  const totalHouseholdsEl = document.getElementById('stat-total-households');
+  const householdsMissingEl = document.getElementById('stat-households-missing');
+  const householdsCompletedEl = document.getElementById('stat-households-completed');
 
   if (totalGuestsEl) totalGuestsEl.textContent = list.length;
   if (weekendCountEl) weekendCountEl.textContent = list.filter(g => g.tier === GUEST_TIERS.WEEKEND || g.tier === GUEST_TIERS.ADMIN).length;
   if (rsvpAcceptedEl) rsvpAcceptedEl.textContent = rsvps.filter(r => r.attendance === 'accept').length;
+
+  // Household calculations
+  const householdsMap = {};
+  list.forEach(g => {
+    const hhKey = g.household || 'Unassigned';
+    if (!householdsMap[hhKey]) {
+      householdsMap[hhKey] = {
+        tier: g.tier,
+        infoCompleted: false,
+        hasAddress: false
+      };
+    }
+    if (g.infoCompleted) householdsMap[hhKey].infoCompleted = true;
+    if (g.address && g.address.street) householdsMap[hhKey].hasAddress = true;
+  });
+
+  const allHh = Object.values(householdsMap);
+  const totalHhCount = allHh.length;
+  const completedHhCount = allHh.filter(h => h.infoCompleted || h.hasAddress).length;
+  const missingHhCount = totalHhCount - completedHhCount;
+
+  if (totalHouseholdsEl) totalHouseholdsEl.textContent = totalHhCount;
+  if (householdsMissingEl) householdsMissingEl.textContent = missingHhCount;
+  if (householdsCompletedEl) householdsCompletedEl.textContent = completedHhCount;
+
+  const tabMissingBadge = document.getElementById('tab-missing-badge');
+  const tabInviteesBadge = document.getElementById('tab-invitees-badge');
+  const pillMissing = document.getElementById('pill-count-missing');
+  const pillCompleted = document.getElementById('pill-count-completed');
+  const pillAll = document.getElementById('pill-count-all');
+
+  if (tabMissingBadge) tabMissingBadge.textContent = `${missingHhCount} Missing`;
+  if (tabInviteesBadge) tabInviteesBadge.textContent = list.length;
+  if (pillMissing) pillMissing.textContent = missingHhCount;
+  if (pillCompleted) pillCompleted.textContent = completedHhCount;
+  if (pillAll) pillAll.textContent = totalHhCount;
+}
+
+async function renderHouseholdTable() {
+  const tbody = document.getElementById('admin-household-table-body');
+  if (!tbody) return;
+
+  const list = await getGuestList();
+  tbody.innerHTML = '';
+
+  const householdsMap = {};
+  list.forEach(guest => {
+    const hhKey = guest.household || 'Unassigned';
+    if (!householdsMap[hhKey]) {
+      householdsMap[hhKey] = {
+        household: hhKey,
+        tier: guest.tier,
+        address: guest.address || {},
+        infoCompleted: false,
+        members: []
+      };
+    }
+    householdsMap[hhKey].members.push(guest);
+    if (guest.infoCompleted) {
+      householdsMap[hhKey].infoCompleted = true;
+    }
+    if (guest.address && guest.address.street && !householdsMap[hhKey].address.street) {
+      householdsMap[hhKey].address = guest.address;
+    }
+    if (guest.tier === GUEST_TIERS.ADMIN) householdsMap[hhKey].tier = GUEST_TIERS.ADMIN;
+    else if (guest.tier === GUEST_TIERS.WEEKEND && householdsMap[hhKey].tier !== GUEST_TIERS.ADMIN) householdsMap[hhKey].tier = GUEST_TIERS.WEEKEND;
+  });
+
+  const households = Object.values(householdsMap);
+
+  // Column filter values
+  const filterHhName = (document.getElementById('filter-hh-name')?.value || '').toLowerCase();
+  const filterHhStatus = document.getElementById('filter-hh-status')?.value || '';
+  const filterHhAddress = (document.getElementById('filter-hh-address')?.value || '').toLowerCase();
+  const filterHhMember = (document.getElementById('filter-hh-member')?.value || '').toLowerCase();
+  const filterHhContact = (document.getElementById('filter-hh-contact')?.value || '').toLowerCase();
+  const filterHhTier = document.getElementById('filter-hh-tier')?.value || '';
+
+  const filtered = households.filter(h => {
+    const isCompleted = h.infoCompleted || (h.address && !!h.address.street);
+    const status = isCompleted ? 'completed' : 'missing';
+
+    // Quick filter check
+    if (currentHouseholdQuickFilter === 'missing' && status !== 'missing') return false;
+    if (currentHouseholdQuickFilter === 'completed' && status !== 'completed') return false;
+
+    // Column status filter
+    if (filterHhStatus && status !== filterHhStatus) return false;
+
+    // Household name filter
+    if (filterHhName && !h.household.toLowerCase().includes(filterHhName)) return false;
+
+    // Address filter
+    if (filterHhAddress) {
+      const a = h.address || {};
+      const fullAddr = `${a.street || ''} ${a.suite || ''} ${a.city || ''} ${a.state || ''} ${a.zip || ''}`.toLowerCase();
+      if (!fullAddr.includes(filterHhAddress)) return false;
+    }
+
+    // Member filter
+    if (filterHhMember) {
+      const hasMember = h.members.some(m => m.name && m.name.toLowerCase().includes(filterHhMember));
+      if (!hasMember) return false;
+    }
+
+    // Contact filter
+    if (filterHhContact) {
+      const hasContact = h.members.some(m => 
+        (m.email && m.email.toLowerCase().includes(filterHhContact)) ||
+        (m.mobile && normalizePhone(m.mobile).includes(normalizePhone(filterHhContact)))
+      );
+      if (!hasContact) return false;
+    }
+
+    // Tier filter
+    if (filterHhTier && h.tier !== filterHhTier) return false;
+
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    const emptyRow = document.createElement('tr');
+    emptyRow.innerHTML = `<td colspan="7" style="text-align: center; padding: 2.5rem; color: var(--text-tertiary);">No households match active filters.</td>`;
+    tbody.appendChild(emptyRow);
+    return;
+  }
+
+  filtered.forEach(h => {
+    const isCompleted = h.infoCompleted || (h.address && !!h.address.street);
+    const a = h.address || {};
+    const addrStr = isCompleted && a.street 
+      ? `${a.street}${a.suite ? ', ' + a.suite : ''}, ${a.city || ''}, ${a.state || ''} ${a.zip || ''}`
+      : '—';
+
+    const emails = [...new Set(h.members.map(m => m.email?.trim()).filter(Boolean))];
+    const phones = [...new Set(h.members.map(m => m.mobile?.trim()).filter(Boolean))];
+
+    const tr = document.createElement('tr');
+
+    let contactsHtml = '';
+    if (emails.length === 0 && phones.length === 0) {
+      contactsHtml = '<span style="color: #DC2626; font-size: 0.75rem; font-weight: 500;">No contact info on file</span>';
+    } else {
+      emails.forEach(e => {
+        contactsHtml += `<div class="outreach-contact-item">✉ <a href="mailto:${e}" class="outreach-link">${e}</a></div>`;
+      });
+      phones.forEach(p => {
+        contactsHtml += `<div class="outreach-contact-item">📞 <a href="tel:${normalizePhone(p)}" class="outreach-link">${p}</a></div>`;
+      });
+    }
+
+    const membersHtml = h.members.map(m => `<span class="member-chip">${m.name}</span>`).join(' ');
+
+    const statusHtml = isCompleted
+      ? '<span class="status-badge-completed">✓ Completed</span>'
+      : '<span class="status-badge-missing">⚠️ Missing Address</span>';
+
+    tr.innerHTML = `
+      <td><strong>${h.household}</strong></td>
+      <td>${statusHtml}</td>
+      <td style="font-size: 0.8rem; color: ${isCompleted ? 'var(--text-primary)' : 'var(--text-tertiary)'}; line-height: 1.4;">${addrStr}</td>
+      <td>${membersHtml}</td>
+      <td>${contactsHtml}</td>
+      <td><span class="badge-tier ${h.tier}">${(h.tier || '').toUpperCase()}</span></td>
+      <td>
+        <button type="button" class="btn-table-action btn-edit-household" data-household="${h.household}">Edit Address</button>
+      </td>
+    `;
+
+    tbody.appendChild(tr);
+  });
+
+  // Attach Edit Address click handlers
+  tbody.querySelectorAll('.btn-edit-household').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const hhId = btn.getAttribute('data-household');
+      if (hhId) {
+        showContactCollectionModal(hhId, true);
+      }
+    });
+  });
 }
 
 async function renderAdminTable() {
@@ -953,6 +1237,60 @@ async function exportGuestListCSV() {
   showToast('EXPORTED GUEST LIST CSV');
 }
 
+async function exportHouseholdsCSV() {
+  const list = await getGuestList();
+  const householdsMap = {};
+  list.forEach(g => {
+    const hhKey = g.household || 'Unassigned';
+    if (!householdsMap[hhKey]) {
+      householdsMap[hhKey] = {
+        household: hhKey,
+        tier: g.tier,
+        address: g.address || {},
+        infoCompleted: false,
+        members: []
+      };
+    }
+    householdsMap[hhKey].members.push(g);
+    if (g.infoCompleted) householdsMap[hhKey].infoCompleted = true;
+    if (g.address && g.address.street && !householdsMap[hhKey].address.street) {
+      householdsMap[hhKey].address = g.address;
+    }
+    if (g.tier === GUEST_TIERS.ADMIN) householdsMap[hhKey].tier = GUEST_TIERS.ADMIN;
+    else if (g.tier === GUEST_TIERS.WEEKEND && householdsMap[hhKey].tier !== GUEST_TIERS.ADMIN) householdsMap[hhKey].tier = GUEST_TIERS.WEEKEND;
+  });
+
+  const households = Object.values(householdsMap);
+
+  let csv = 'Household,Status,Members_Count,Members,Emails,Phones,Street,Suite,City,State,Zip,Country,Tier\n';
+
+  households.forEach(h => {
+    const isCompleted = h.infoCompleted || (h.address && !!h.address.street);
+    const status = isCompleted ? 'Completed' : 'Missing Address';
+    const memberNames = h.members.map(m => m.name).join('; ');
+    const emails = [...new Set(h.members.map(m => m.email?.trim()).filter(Boolean))].join('; ');
+    const phones = [...new Set(h.members.map(m => m.mobile?.trim()).filter(Boolean))].join('; ');
+    const a = h.address || {};
+
+    const street = `"${(a.street || '').replace(/"/g, '""')}"`;
+    const suite = `"${(a.suite || '').replace(/"/g, '""')}"`;
+    const city = `"${(a.city || '').replace(/"/g, '""')}"`;
+    const state = `"${(a.state || '').replace(/"/g, '""')}"`;
+    const zip = `"${(a.zip || '').replace(/"/g, '""')}"`;
+    const country = `"${(a.country || 'US').replace(/"/g, '""')}"`;
+
+    csv += `"${(h.household || '').replace(/"/g, '""')}","${status}",${h.members.length},"${memberNames.replace(/"/g, '""')}","${emails.replace(/"/g, '""')}","${phones.replace(/"/g, '""')}",${street},${suite},${city},${state},${zip},${country},"${h.tier}"\n`;
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.setAttribute('href', url);
+  a.setAttribute('download', `Hannah_Ethan_Households_Outreach_${new Date().toISOString().slice(0,10)}.csv`);
+  a.click();
+  showToast('EXPORTED HOUSEHOLDS OUTREACH CSV');
+}
+
 /* ==========================================================================
    7. TOAST NOTIFICATION
    ========================================================================== */
@@ -988,12 +1326,12 @@ function checkContactInfoModal() {
   }
 }
 
-async function showContactCollectionModal() {
+async function showContactCollectionModal(explicitHouseholdId = null, isAdminEdit = false) {
   // Prevent double rendering
   if (document.getElementById('contact-collection-modal')) return;
 
   const list = await getGuestList();
-  const householdId = currentGuestState.household;
+  const householdId = explicitHouseholdId || currentGuestState.household;
   const members = list.filter(g => g.household && g.household === householdId);
   
   if (members.length === 0) return; // safety check
@@ -1010,14 +1348,27 @@ async function showContactCollectionModal() {
   windowEl.className = 'contact-modal-window';
 
   // Modal header
-  let headerHtml = `
-    <div class="contact-modal-header">
-      <div class="contact-modal-title">Confirm Contact Details</div>
-      <p class="contact-modal-subtitle">
-        Please verify your mailing address and the contact info for each member of your household to help us coordinate invitations and wedding updates.
-      </p>
-    </div>
-  `;
+  let headerHtml = '';
+  if (isAdminEdit) {
+    headerHtml = `
+      <div class="contact-modal-header" style="position: relative;">
+        <button type="button" class="contact-modal-close" id="modal-close-btn" title="Close Window">&times;</button>
+        <div class="contact-modal-title">Edit Household: ${householdId}</div>
+        <p class="contact-modal-subtitle">
+          Update mailing address and contact info for all members of this household.
+        </p>
+      </div>
+    `;
+  } else {
+    headerHtml = `
+      <div class="contact-modal-header">
+        <div class="contact-modal-title">Confirm Contact Details</div>
+        <p class="contact-modal-subtitle">
+          Please verify your mailing address and the contact info for each member of your household to help us coordinate invitations and wedding updates.
+        </p>
+      </div>
+    `;
+  }
 
   // Build tabs header and panels
   let tabsHeaderHtml = '<div class="household-tabs-nav">';
@@ -1142,6 +1493,23 @@ async function showContactCollectionModal() {
   overlay.appendChild(windowEl);
   document.body.appendChild(overlay);
 
+  // Close handlers for admin editing
+  if (isAdminEdit) {
+    const closeBtn = windowEl.querySelector('#modal-close-btn');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => {
+        overlay.remove();
+        document.body.style.overflow = '';
+      });
+    }
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) {
+        overlay.remove();
+        document.body.style.overflow = '';
+      }
+    });
+  }
+
   // Disable background scrolling
   document.body.style.overflow = 'hidden';
 
@@ -1246,6 +1614,17 @@ async function showContactCollectionModal() {
 
     const updated = await updateHouseholdInfo(householdId, address, updatedMembers);
 
+    overlay.remove();
+    document.body.style.overflow = '';
+
+    if (isAdminEdit) {
+      showToast('HOUSEHOLD CONTACT DETAILS UPDATED');
+      await renderAdminStats();
+      await renderHouseholdTable();
+      await renderAdminTable();
+      return;
+    }
+
     // Update current guest state
     currentGuestState.infoCompleted = true;
     currentGuestState.address = address;
@@ -1264,9 +1643,6 @@ async function showContactCollectionModal() {
     currentGuestState.mobile = activeMatch.mobile;
 
     saveGuestSession();
-
-    overlay.remove();
-    document.body.style.overflow = '';
 
     showToast('THANK YOU — CONTACT INFORMATION VERIFIED');
     setTimeout(() => {

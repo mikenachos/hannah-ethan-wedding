@@ -1217,3 +1217,193 @@ h1, h2, h3, h4, .font-serif {
   background-color: var(--bg-secondary) !important;
 }
 
+/* ==========================================================================
+   ADMIN HOUSEHOLD OUTREACH TRACKER STYLES
+   ========================================================================== */
+
+.admin-view-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1.5rem;
+  border-bottom: 2px solid var(--border-light);
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.view-switch-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: -2px;
+}
+
+.view-tab-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 0.85rem 1.25rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: var(--transition-fast);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: inherit;
+}
+
+.view-tab-btn:hover {
+  color: var(--text-primary);
+}
+
+.view-tab-btn.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--text-primary);
+  font-weight: 600;
+}
+
+.tab-badge {
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  padding: 0.15rem 0.55rem;
+  border-radius: 12px;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.view-tab-btn.active .tab-badge {
+  background-color: var(--text-primary);
+  color: var(--bg-primary);
+}
+
+.tab-badge.badge-alert {
+  background-color: #FEE2E2;
+  color: #DC2626;
+}
+
+.view-tab-btn.active .tab-badge.badge-alert {
+  background-color: #DC2626;
+  color: #FFFFFF;
+}
+
+.quick-filters-bar {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.quick-filter-pill {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-medium);
+  padding: 0.4rem 0.85rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: var(--transition-fast);
+  border-radius: 3px;
+  color: var(--text-secondary);
+  font-family: inherit;
+}
+
+.quick-filter-pill:hover {
+  border-color: var(--text-primary);
+  color: var(--text-primary);
+}
+
+.quick-filter-pill.active {
+  background: var(--text-primary);
+  color: var(--bg-primary);
+  border-color: var(--text-primary);
+}
+
+.quick-filter-pill.pill-alert {
+  color: #DC2626;
+  border-color: #FCA5A5;
+}
+
+.quick-filter-pill.pill-alert.active {
+  background: #DC2626;
+  border-color: #DC2626;
+  color: #FFFFFF;
+}
+
+.status-badge-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-weight: 600;
+  background-color: #FEF2F2;
+  color: #DC2626;
+  border: 1px solid #FECACA;
+  border-radius: 3px;
+}
+
+.status-badge-completed {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-weight: 600;
+  background-color: #ECFDF5;
+  color: #059669;
+  border: 1px solid #A7F3D0;
+  border-radius: 3px;
+}
+
+.member-chip {
+  display: inline-block;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  padding: 0.2rem 0.5rem;
+  margin: 0.15rem;
+  font-size: 0.75rem;
+  border-radius: 3px;
+}
+
+.outreach-contact-item {
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  margin-bottom: 0.2rem;
+}
+
+.outreach-link {
+  color: var(--text-primary);
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.outreach-link:hover {
+  color: var(--text-secondary);
+}
+
+.contact-modal-close {
+  position: absolute;
+  top: 1.25rem;
+  right: 1.5rem;
+  font-size: 1.75rem;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  transition: var(--transition-fast);
+  line-height: 1;
+}
+
+.contact-modal-close:hover {
+  color: var(--text-primary);
+}
+
+

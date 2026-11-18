@@ -63,15 +63,25 @@
     <div class="container-wide">
       
       <!-- STATS OVERVIEW -->
-      <div class="admin-stats-grid">
+      <div class="admin-stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
         <div class="stat-card">
-          <div class="stat-label">Total Invitee Count</div>
+          <div class="stat-label">Total Invitees</div>
           <div class="stat-value" id="stat-total-guests">0</div>
         </div>
 
         <div class="stat-card">
-          <div class="stat-label">Weekend Tier Guests</div>
-          <div class="stat-value" id="stat-weekend-count">0</div>
+          <div class="stat-label">Total Households</div>
+          <div class="stat-value" id="stat-total-households">0</div>
+        </div>
+
+        <div class="stat-card" style="border-top: 3px solid #DC2626;">
+          <div class="stat-label" style="color: #DC2626; font-weight: 600;">Missing Address</div>
+          <div class="stat-value" id="stat-households-missing" style="color: #DC2626;">0</div>
+        </div>
+
+        <div class="stat-card" style="border-top: 3px solid #059669;">
+          <div class="stat-label" style="color: #059669; font-weight: 600;">Address Completed</div>
+          <div class="stat-value" id="stat-households-completed" style="color: #059669;">0</div>
         </div>
 
         <div class="stat-card">
@@ -182,75 +192,148 @@
         </div>
       </div>
 
-      <!-- CONTROLS & TABLE HEADER -->
-      <div class="admin-controls-bar">
-        <h3 class="font-serif" style="font-size: 2rem;">Invitee Database</h3>
-        <button class="btn-admin-outline" id="export-csv-btn">↓ Export CSV Report</button>
+      <!-- VIEW SWITCHER & ACTION CONTROLS -->
+      <div class="admin-view-header">
+        <div class="view-switch-tabs">
+          <button type="button" class="view-tab-btn active" id="tab-btn-households">
+            <span>🏠 Households View (Outreach Tracker)</span>
+            <span class="tab-badge badge-alert" id="tab-missing-badge">0 Missing</span>
+          </button>
+          <button type="button" class="view-tab-btn" id="tab-btn-invitees">
+            <span>👤 Individual Invitees View</span>
+            <span class="tab-badge" id="tab-invitees-badge">0</span>
+          </button>
+        </div>
+
+        <div class="admin-view-actions">
+          <div id="household-actions-bar" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+            <button type="button" class="btn-admin-action" id="btn-copy-missing-emails" title="Copy all emails for households missing address">📋 Copy Missing Emails</button>
+            <button type="button" class="btn-admin-outline" id="btn-export-households-csv">↓ Export Households CSV</button>
+          </div>
+          <div id="invitee-actions-bar" style="display: none; align-items: center;">
+            <button type="button" class="btn-admin-outline" id="export-csv-btn">↓ Export Invitee CSV</button>
+          </div>
+        </div>
       </div>
 
-      <!-- GUEST TABLE -->
-      <div class="admin-table-container">
-        <table class="admin-table">
-          <thead>
-            <tr>
-              <th>Household</th>
-              <th>Invitee Name</th>
-              <th>Email</th>
-              <th>Mobile</th>
-              <th>Mailing Address</th>
-              <th>Tier</th>
-              <th>Registry?</th>
-              <th>RSVP Status</th>
-              <th>Info?</th>
-              <th>Added By</th>
-              <th>Added At</th>
-              <th>Actions</th>
-            </tr>
-            <tr class="table-filters-row">
-              <td><input type="text" id="filter-household" class="table-filter-input" placeholder="Filter Household..."></td>
-              <td><input type="text" id="filter-name" class="table-filter-input" placeholder="Filter Name..."></td>
-              <td><input type="text" id="filter-email" class="table-filter-input" placeholder="Filter Email..."></td>
-              <td><input type="text" id="filter-mobile" class="table-filter-input" placeholder="Filter Phone..."></td>
-              <td><input type="text" id="filter-address" class="table-filter-input" placeholder="Filter Address..."></td>
-              <td>
-                <select id="filter-tier" class="table-filter-input">
-                  <option value="">All Tiers</option>
-                  <option value="weekend">Weekend</option>
-                  <option value="wedding_only">Wedding</option>
-                  <option value="admin">Admin</option>
-                </select>
-              </td>
-              <td>
-                <select id="filter-registry" class="table-filter-input">
-                  <option value="">All</option>
-                  <option value="yes">Yes</option>
-                  <option value="no">No</option>
-                </select>
-              </td>
-              <td>
-                <select id="filter-rsvp" class="table-filter-input">
-                  <option value="">All RSVPs</option>
-                  <option value="accept">Accept</option>
-                  <option value="decline">Decline</option>
-                  <option value="pending">Pending</option>
-                </select>
-              </td>
-              <td>
-                <select id="filter-completed" class="table-filter-input">
-                  <option value="">All Statuses</option>
-                  <option value="yes">Completed</option>
-                  <option value="no">Pending</option>
-                </select>
-              </td>
-              <td><input type="text" id="filter-addedby" class="table-filter-input" placeholder="Filter Creator..."></td>
-              <td><input type="text" id="filter-addedat" class="table-filter-input" placeholder="Filter Date..."></td>
-              <td></td>
-            </tr>
-          </thead>
-          <tbody id="admin-guest-table-body">
-            <!-- Rendered dynamically by app.js -->
-          </tbody>
-        </table>
+      <!-- VIEW 1: HOUSEHOLD OUTREACH TRACKER VIEW -->
+      <div id="view-households-container">
+        <!-- Quick Filter Pills -->
+        <div class="quick-filters-bar">
+          <span class="text-xs tracking-wider" style="color: var(--text-tertiary); margin-right: 0.5rem; text-transform: uppercase;">Quick Filter:</span>
+          <button type="button" class="quick-filter-pill pill-alert active" data-filter="missing">⚠️ Missing Address (<span id="pill-count-missing">0</span>)</button>
+          <button type="button" class="quick-filter-pill" data-filter="completed">✓ Address Completed (<span id="pill-count-completed">0</span>)</button>
+          <button type="button" class="quick-filter-pill" data-filter="all">All Households (<span id="pill-count-all">0</span>)</button>
+        </div>
+
+        <!-- Household Table -->
+        <div class="admin-table-container">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th style="min-width: 170px;">Household</th>
+                <th style="min-width: 140px;">Address Status</th>
+                <th style="min-width: 220px;">Mailing Address</th>
+                <th style="min-width: 200px;">Members</th>
+                <th style="min-width: 220px;">Outreach Contacts</th>
+                <th style="min-width: 100px;">Tier</th>
+                <th style="min-width: 90px;">Actions</th>
+              </tr>
+              <tr class="table-filters-row">
+                <td><input type="text" id="filter-hh-name" class="table-filter-input" placeholder="Filter Household..."></td>
+                <td>
+                  <select id="filter-hh-status" class="table-filter-input">
+                    <option value="">All Statuses</option>
+                    <option value="missing" selected>Missing Address</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </td>
+                <td><input type="text" id="filter-hh-address" class="table-filter-input" placeholder="Filter Address..."></td>
+                <td><input type="text" id="filter-hh-member" class="table-filter-input" placeholder="Filter Member..."></td>
+                <td><input type="text" id="filter-hh-contact" class="table-filter-input" placeholder="Filter Email/Phone..."></td>
+                <td>
+                  <select id="filter-hh-tier" class="table-filter-input">
+                    <option value="">All Tiers</option>
+                    <option value="weekend">Weekend</option>
+                    <option value="wedding_only">Wedding</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </td>
+                <td></td>
+              </tr>
+            </thead>
+            <tbody id="admin-household-table-body">
+              <!-- Rendered dynamically by app.js -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- VIEW 2: INDIVIDUAL INVITEE VIEW -->
+      <div id="view-invitees-container" style="display: none;">
+        <div class="admin-table-container">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Household</th>
+                <th>Invitee Name</th>
+                <th>Email</th>
+                <th>Mobile</th>
+                <th>Mailing Address</th>
+                <th>Tier</th>
+                <th>Registry?</th>
+                <th>RSVP Status</th>
+                <th>Info?</th>
+                <th>Added By</th>
+                <th>Added At</th>
+                <th>Actions</th>
+              </tr>
+              <tr class="table-filters-row">
+                <td><input type="text" id="filter-household" class="table-filter-input" placeholder="Filter Household..."></td>
+                <td><input type="text" id="filter-name" class="table-filter-input" placeholder="Filter Name..."></td>
+                <td><input type="text" id="filter-email" class="table-filter-input" placeholder="Filter Email..."></td>
+                <td><input type="text" id="filter-mobile" class="table-filter-input" placeholder="Filter Phone..."></td>
+                <td><input type="text" id="filter-address" class="table-filter-input" placeholder="Filter Address..."></td>
+                <td>
+                  <select id="filter-tier" class="table-filter-input">
+                    <option value="">All Tiers</option>
+                    <option value="weekend">Weekend</option>
+                    <option value="wedding_only">Wedding</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </td>
+                <td>
+                  <select id="filter-registry" class="table-filter-input">
+                    <option value="">All</option>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </td>
+                <td>
+                  <select id="filter-rsvp" class="table-filter-input">
+                    <option value="">All RSVPs</option>
+                    <option value="accept">Accept</option>
+                    <option value="decline">Decline</option>
+                    <option value="pending">Pending</option>
+                  </select>
+                </td>
+                <td>
+                  <select id="filter-completed" class="table-filter-input">
+                    <option value="">All Statuses</option>
+                    <option value="yes">Completed</option>
+                    <option value="no">Pending</option>
+                  </select>
+                </td>
+                <td><input type="text" id="filter-addedby" class="table-filter-input" placeholder="Filter Creator..."></td>
+                <td><input type="text" id="filter-addedat" class="table-filter-input" placeholder="Filter Date..."></td>
+                <td></td>
+              </tr>
+            </thead>
+            <tbody id="admin-guest-table-body">
+              <!-- Rendered dynamically by app.js -->
+            </tbody>
+          </table>
+        </div>
       </div>
 
     </div>
