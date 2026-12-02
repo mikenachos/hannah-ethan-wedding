@@ -56,7 +56,8 @@ async function initDb() {
       infoCompleted INTEGER DEFAULT 0,
       addedBy TEXT DEFAULT 'system',
       addedAt TEXT,
-      giftRegistry INTEGER DEFAULT 0
+      giftRegistry INTEGER DEFAULT 0,
+      honorific TEXT DEFAULT ''
     )
   `);
 
@@ -90,6 +91,9 @@ async function initDb() {
   } catch (e) { /* already exists */ }
   try {
     await db.exec("ALTER TABLE guests ADD COLUMN giftRegistry INTEGER DEFAULT 0");
+  } catch (e) { /* already exists */ }
+  try {
+    await db.exec("ALTER TABLE guests ADD COLUMN honorific TEXT DEFAULT ''");
   } catch (e) { /* already exists */ }
 
   // Backfill existing records with default timestamp if blank
@@ -231,7 +235,8 @@ app.get('/api/guests', async (req, res) => {
       infoCompleted: !!r.infoCompleted,
       addedBy: r.addedBy || 'system',
       addedAt: r.addedAt || '',
-      giftRegistry: !!r.giftRegistry
+      giftRegistry: !!r.giftRegistry,
+      honorific: r.honorific || ''
     }));
     res.json(mapped);
   } catch (error) {
@@ -255,17 +260,18 @@ app.post('/api/guests/add', async (req, res) => {
     const addedBy = g.addedBy || 'system';
     const addedAt = g.addedAt || new Date().toISOString();
     const giftRegistry = g.giftRegistry ? 1 : 0;
+    const honorific = g.honorific || '';
 
     await db.run(
       `INSERT INTO guests (
         firstName, lastName, name, email, mobile, household, tier, plusOne, note,
-        street, suite, city, state, zip, country, infoCompleted, addedBy, addedAt, giftRegistry
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        street, suite, city, state, zip, country, infoCompleted, addedBy, addedAt, giftRegistry, honorific
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       g.firstName, g.lastName, g.name, g.email || '', g.mobile || '', g.household, g.tier,
       g.plusOne ? 1 : 0, g.note || '',
       addr.street || '', addr.suite || '', addr.city || '', addr.state || '', addr.zip || '', addr.country || 'US',
       g.infoCompleted ? 1 : 0,
-      addedBy, addedAt, giftRegistry
+      addedBy, addedAt, giftRegistry, honorific
     );
     res.json({ success: true, guest: g });
   } catch (error) {
@@ -275,14 +281,18 @@ app.post('/api/guests/add', async (req, res) => {
 
 app.post('/api/guests/update', async (req, res) => {
   try {
-    const { originalIdentifier, updatedGuestData } = req.body;
-    const cleanTerm = originalIdentifier.trim().toLowerCase();
+    const { id, originalIdentifier, updatedGuestData } = req.body;
+    let guest = null;
 
-    // Find the guest
-    const guest = await db.get(
-      `SELECT * FROM guests WHERE LOWER(email) = ? OR mobile = ? OR LOWER(name) = ?`,
-      cleanTerm, cleanTerm, cleanTerm
-    );
+    if (id !== undefined && id !== null) {
+      guest = await db.get(`SELECT * FROM guests WHERE id = ?`, id);
+    } else if (originalIdentifier) {
+      const cleanTerm = originalIdentifier.trim().toLowerCase();
+      guest = await db.get(
+        `SELECT * FROM guests WHERE LOWER(email) = ? OR mobile = ? OR LOWER(name) = ?`,
+        cleanTerm, cleanTerm, cleanTerm
+      );
+    }
 
     if (!guest) {
       return res.status(404).json({ success: false, message: 'Guest not found' });
@@ -299,6 +309,7 @@ app.post('/api/guests/update', async (req, res) => {
     const note = updatedGuestData.note !== undefined ? updatedGuestData.note : guest.note;
     const infoCompleted = updatedGuestData.infoCompleted !== undefined ? (updatedGuestData.infoCompleted ? 1 : 0) : guest.infoCompleted;
     const giftRegistry = updatedGuestData.giftRegistry !== undefined ? (updatedGuestData.giftRegistry ? 1 : 0) : guest.giftRegistry;
+    const honorific = updatedGuestData.honorific !== undefined ? updatedGuestData.honorific : (guest.honorific || '');
 
     let street = guest.street;
     let suite = guest.suite;
@@ -323,12 +334,12 @@ app.post('/api/guests/update', async (req, res) => {
         firstName = ?, lastName = ?, name = ?, email = ?, mobile = ?, 
         household = ?, tier = ?, plusOne = ?, note = ?, 
         street = ?, suite = ?, city = ?, state = ?, zip = ?, country = ?, 
-        infoCompleted = ?, giftRegistry = ?
+        infoCompleted = ?, giftRegistry = ?, honorific = ?
       WHERE id = ?`,
       firstName, lastName, name, email, mobile,
       household, tier, plusOne, note,
       street, suite, city, state, zip, country,
-      infoCompleted, giftRegistry, guest.id
+      infoCompleted, giftRegistry, honorific, guest.id
     );
 
     // Sync household addresses
@@ -363,6 +374,7 @@ app.post('/api/household/update', async (req, res) => {
       const name = `${firstName} ${lastName}`;
       const email = match.email !== undefined ? match.email : g.email;
       const mobile = match.mobile !== undefined ? match.mobile : g.mobile;
+      const honorific = match.honorific !== undefined ? match.honorific : (g.honorific || '');
       
       const street = address.street !== undefined ? address.street : g.street;
       const suite = address.suite !== undefined ? address.suite : g.suite;
@@ -373,11 +385,11 @@ app.post('/api/household/update', async (req, res) => {
       
       await db.run(
         `UPDATE guests SET 
-          firstName = ?, lastName = ?, name = ?, email = ?, mobile = ?, 
+          firstName = ?, lastName = ?, name = ?, email = ?, mobile = ?, honorific = ?,
           street = ?, suite = ?, city = ?, state = ?, zip = ?, country = ?, 
           infoCompleted = 1
         WHERE id = ?`,
-        firstName, lastName, name, email, mobile,
+        firstName, lastName, name, email, mobile, honorific,
         street, suite, city, state, zip, country,
         g.id
       );
@@ -407,7 +419,8 @@ app.post('/api/household/update', async (req, res) => {
       infoCompleted: !!r.infoCompleted,
       addedBy: r.addedBy || 'system',
       addedAt: r.addedAt || '',
-      giftRegistry: !!r.giftRegistry
+      giftRegistry: !!r.giftRegistry,
+      honorific: r.honorific || ''
     }));
     
     res.json({ success: true, guests: mapped });
@@ -455,17 +468,18 @@ app.post('/api/admin/import', async (req, res) => {
       const addedBy = g.addedBy || 'import';
       const addedAt = g.addedAt || new Date().toISOString();
       const giftRegistry = g.giftRegistry ? 1 : 0;
+      const honorific = g.honorific || '';
 
       await db.run(
         `INSERT INTO guests (
           firstName, lastName, name, email, mobile, household, tier, plusOne, note,
-          street, suite, city, state, zip, country, infoCompleted, addedBy, addedAt, giftRegistry
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          street, suite, city, state, zip, country, infoCompleted, addedBy, addedAt, giftRegistry, honorific
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         g.firstName, g.lastName, g.name, g.email || '', g.mobile || '', g.household, g.tier,
         g.plusOne ? 1 : 0, g.note || '',
         addr.street || '', addr.suite || '', addr.city || '', addr.state || '', addr.zip || '', addr.country || 'US',
         g.infoCompleted ? 1 : 0,
-        addedBy, addedAt, giftRegistry
+        addedBy, addedAt, giftRegistry, honorific
       );
       imported++;
     }

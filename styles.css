@@ -1420,4 +1420,74 @@ h1, h2, h3, h4, .font-serif {
   color: var(--text-primary);
 }
 
+/* Printer / Invitation List View Styles */
+.delivery-badge-physical {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 600;
+  background-color: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+  border-radius: 3px;
+}
+
+.delivery-badge-evite {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 600;
+  background-color: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+  border-radius: 3px;
+}
+
+.printer-member-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.printer-member-row:last-child {
+  margin-bottom: 0;
+}
+
+.printer-honorific-select {
+  padding: 0.25rem 0.4rem;
+  font-size: 0.75rem;
+  border: 1px solid var(--border-medium);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: 3px;
+  font-family: inherit;
+  min-width: 78px;
+  cursor: pointer;
+}
+
+.printer-honorific-select.missing {
+  border-color: #FCA5A5;
+  background-color: #FEF2F2;
+}
+
+.printer-honorific-select.saved {
+  border-color: #10B981;
+  background-color: #ECFDF5;
+}
+
+.printer-member-name {
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
+
 

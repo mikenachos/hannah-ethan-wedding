@@ -16,8 +16,24 @@ import {
   updateHouseholdInfo,
   normalizePhone,
   importGuestsFromCSV,
-  updateGuestDirectly
+  updateGuestDirectly,
+  updateGuestById
 } from './invitees.js';
+
+const HONORIFIC_OPTIONS = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Dr.', 'Rabbi', 'Cantor', 'Prof.'];
+
+function buildHonorificOptionsHtml(currentVal) {
+  const val = (currentVal || '').trim();
+  let html = `<option value="" ${val === '' ? 'selected' : ''}>—</option>`;
+  const opts = [...HONORIFIC_OPTIONS];
+  if (val && !opts.includes(val)) {
+    opts.push(val);
+  }
+  opts.forEach(opt => {
+    html += `<option value="${opt}" ${val === opt ? 'selected' : ''}>${opt}</option>`;
+  });
+  return html;
+}
 
 // Application State
 let currentGuestState = {
@@ -553,46 +569,57 @@ function initRSVPPageForm() {
    ========================================================================== */
 
 let currentHouseholdQuickFilter = 'missing';
+let currentPrinterQuickFilter = 'all';
 
 function initAdminConsole() {
   renderAdminStats();
   renderHouseholdTable();
+  renderPrinterTable();
   renderAdminTable();
 
   // View Switcher Tabs
   const tabHouseholds = document.getElementById('tab-btn-households');
+  const tabPrinter = document.getElementById('tab-btn-printer');
   const tabInvitees = document.getElementById('tab-btn-invitees');
   const viewHouseholds = document.getElementById('view-households-container');
+  const viewPrinter = document.getElementById('view-printer-container');
   const viewInvitees = document.getElementById('view-invitees-container');
   const householdActions = document.getElementById('household-actions-bar');
+  const printerActions = document.getElementById('printer-actions-bar');
   const inviteeActions = document.getElementById('invitee-actions-bar');
 
-  if (tabHouseholds && tabInvitees) {
-    tabHouseholds.addEventListener('click', () => {
-      tabHouseholds.classList.add('active');
-      tabInvitees.classList.remove('active');
-      if (viewHouseholds) viewHouseholds.style.display = 'block';
-      if (viewInvitees) viewInvitees.style.display = 'none';
-      if (householdActions) householdActions.style.display = 'flex';
-      if (inviteeActions) inviteeActions.style.display = 'none';
-      renderHouseholdTable();
-    });
+  function setActiveAdminTab(tabName) {
+    [tabHouseholds, tabPrinter, tabInvitees].forEach(t => t && t.classList.remove('active'));
+    [viewHouseholds, viewPrinter, viewInvitees].forEach(v => { if (v) v.style.display = 'none'; });
+    [householdActions, printerActions, inviteeActions].forEach(a => { if (a) a.style.display = 'none'; });
 
-    tabInvitees.addEventListener('click', () => {
-      tabInvitees.classList.add('active');
-      tabHouseholds.classList.remove('active');
-      if (viewHouseholds) viewHouseholds.style.display = 'none';
+    if (tabName === 'households') {
+      if (tabHouseholds) tabHouseholds.classList.add('active');
+      if (viewHouseholds) viewHouseholds.style.display = 'block';
+      if (householdActions) householdActions.style.display = 'flex';
+      renderHouseholdTable();
+    } else if (tabName === 'printer') {
+      if (tabPrinter) tabPrinter.classList.add('active');
+      if (viewPrinter) viewPrinter.style.display = 'block';
+      if (printerActions) printerActions.style.display = 'flex';
+      renderPrinterTable();
+    } else if (tabName === 'invitees') {
+      if (tabInvitees) tabInvitees.classList.add('active');
       if (viewInvitees) viewInvitees.style.display = 'block';
-      if (householdActions) householdActions.style.display = 'none';
       if (inviteeActions) inviteeActions.style.display = 'flex';
       renderAdminTable();
-    });
+    }
   }
 
-  // Quick Filters for Households
-  document.querySelectorAll('.quick-filter-pill').forEach(pill => {
+  if (tabHouseholds) tabHouseholds.addEventListener('click', () => setActiveAdminTab('households'));
+  if (tabPrinter) tabPrinter.addEventListener('click', () => setActiveAdminTab('printer'));
+  if (tabInvitees) tabInvitees.addEventListener('click', () => setActiveAdminTab('invitees'));
+
+  // Quick Filters for Households Outreach Tracker
+  const hhPills = document.querySelectorAll('#view-households-container .quick-filter-pill');
+  hhPills.forEach(pill => {
     pill.addEventListener('click', () => {
-      document.querySelectorAll('.quick-filter-pill').forEach(p => p.classList.remove('active'));
+      hhPills.forEach(p => p.classList.remove('active'));
       pill.classList.add('active');
       currentHouseholdQuickFilter = pill.getAttribute('data-filter') || 'all';
 
@@ -606,6 +633,57 @@ function initAdminConsole() {
     });
   });
 
+  // Quick Filters for Printer / Invitation List
+  const printerPills = document.querySelectorAll('#view-printer-container .printer-filter-pill');
+  printerPills.forEach(pill => {
+    pill.addEventListener('click', () => {
+      printerPills.forEach(p => p.classList.remove('active'));
+      pill.classList.add('active');
+      currentPrinterQuickFilter = pill.getAttribute('data-printer-filter') || 'all';
+
+      const deliverySelect = document.getElementById('filter-pr-delivery');
+      if (deliverySelect) {
+        if (currentPrinterQuickFilter === 'physical') deliverySelect.value = 'physical';
+        else if (currentPrinterQuickFilter === 'evite') deliverySelect.value = 'evite';
+        else deliverySelect.value = '';
+      }
+      renderPrinterTable();
+    });
+  });
+
+  // Printer column filters
+  const prFilterIds = ['filter-pr-household', 'filter-pr-delivery', 'filter-pr-member', 'filter-pr-address', 'filter-pr-tier'];
+  prFilterIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', () => {
+        if (id === 'filter-pr-delivery') {
+          const val = el.value;
+          if (val === 'physical' || val === 'evite') {
+            currentPrinterQuickFilter = val;
+            printerPills.forEach(p => {
+              if (p.getAttribute('data-printer-filter') === val) p.classList.add('active');
+              else p.classList.remove('active');
+            });
+          } else if (currentPrinterQuickFilter === 'physical' || currentPrinterQuickFilter === 'evite') {
+            currentPrinterQuickFilter = 'all';
+            printerPills.forEach(p => {
+              if (p.getAttribute('data-printer-filter') === 'all') p.classList.add('active');
+              else p.classList.remove('active');
+            });
+          }
+        }
+        renderPrinterTable();
+      });
+    }
+  });
+
+  // Export Printer CSV Button
+  const exportPrinterBtn = document.getElementById('btn-export-printer-csv');
+  if (exportPrinterBtn) {
+    exportPrinterBtn.addEventListener('click', exportPrinterCSV);
+  }
+
   // Household column filters
   const hhFilterIds = ['filter-hh-name', 'filter-hh-status', 'filter-hh-address', 'filter-hh-member', 'filter-hh-contact', 'filter-hh-tier'];
   hhFilterIds.forEach(id => {
@@ -615,7 +693,7 @@ function initAdminConsole() {
         if (id === 'filter-hh-status') {
           const val = el.value;
           currentHouseholdQuickFilter = val || 'all';
-          document.querySelectorAll('.quick-filter-pill').forEach(p => {
+          hhPills.forEach(p => {
             if (p.getAttribute('data-filter') === currentHouseholdQuickFilter) p.classList.add('active');
             else p.classList.remove('active');
           });
@@ -656,7 +734,7 @@ function initAdminConsole() {
 
   // Attach filter event listeners for Individual Invitee Table
   const filterElements = [
-    'filter-household', 'filter-name', 'filter-email', 'filter-mobile',
+    'filter-household', 'filter-honorific', 'filter-name', 'filter-email', 'filter-mobile',
     'filter-address', 'filter-tier', 'filter-registry', 'filter-rsvp', 'filter-completed',
     'filter-addedby', 'filter-addedat'
   ];
@@ -677,6 +755,7 @@ function initAdminConsole() {
   if (addGuestForm) {
     addGuestForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const honorific = document.getElementById('new-guest-honorific')?.value || '';
       const firstName = document.getElementById('new-guest-first').value.trim();
       const lastName = document.getElementById('new-guest-last').value.trim();
       const email = document.getElementById('new-guest-email').value.trim();
@@ -687,6 +766,7 @@ function initAdminConsole() {
       const note = document.getElementById('new-guest-note').value.trim();
 
       const res = await addGuest({ 
+        honorific,
         firstName, 
         lastName, 
         name: `${firstName} ${lastName}`, 
@@ -706,6 +786,7 @@ function initAdminConsole() {
         addGuestForm.reset();
         await renderAdminStats();
         await renderHouseholdTable();
+        await renderPrinterTable();
         await renderAdminTable();
       } else {
         showToast(`ERROR: ${res.message.toUpperCase()}`);
@@ -780,65 +861,7 @@ function initAdminConsole() {
   }
 }
 
-async function renderAdminStats() {
-  const list = await getGuestList();
-  const rsvps = await getRsvpList();
-
-  const totalGuestsEl = document.getElementById('stat-total-guests');
-  const weekendCountEl = document.getElementById('stat-weekend-count');
-  const rsvpAcceptedEl = document.getElementById('stat-rsvp-accepted');
-  const totalHouseholdsEl = document.getElementById('stat-total-households');
-  const householdsMissingEl = document.getElementById('stat-households-missing');
-  const householdsCompletedEl = document.getElementById('stat-households-completed');
-
-  if (totalGuestsEl) totalGuestsEl.textContent = list.length;
-  if (weekendCountEl) weekendCountEl.textContent = list.filter(g => g.tier === GUEST_TIERS.WEEKEND || g.tier === GUEST_TIERS.ADMIN).length;
-  if (rsvpAcceptedEl) rsvpAcceptedEl.textContent = rsvps.filter(r => r.attendance === 'accept').length;
-
-  // Household calculations
-  const householdsMap = {};
-  list.forEach(g => {
-    const hhKey = g.household || 'Unassigned';
-    if (!householdsMap[hhKey]) {
-      householdsMap[hhKey] = {
-        tier: g.tier,
-        infoCompleted: false,
-        hasAddress: false
-      };
-    }
-    if (g.infoCompleted) householdsMap[hhKey].infoCompleted = true;
-    if (g.address && g.address.street) householdsMap[hhKey].hasAddress = true;
-  });
-
-  const allHh = Object.values(householdsMap);
-  const totalHhCount = allHh.length;
-  const completedHhCount = allHh.filter(h => h.infoCompleted || h.hasAddress).length;
-  const missingHhCount = totalHhCount - completedHhCount;
-
-  if (totalHouseholdsEl) totalHouseholdsEl.textContent = totalHhCount;
-  if (householdsMissingEl) householdsMissingEl.textContent = missingHhCount;
-  if (householdsCompletedEl) householdsCompletedEl.textContent = completedHhCount;
-
-  const tabMissingBadge = document.getElementById('tab-missing-badge');
-  const tabInviteesBadge = document.getElementById('tab-invitees-badge');
-  const pillMissing = document.getElementById('pill-count-missing');
-  const pillCompleted = document.getElementById('pill-count-completed');
-  const pillAll = document.getElementById('pill-count-all');
-
-  if (tabMissingBadge) tabMissingBadge.textContent = `${missingHhCount} Missing`;
-  if (tabInviteesBadge) tabInviteesBadge.textContent = list.length;
-  if (pillMissing) pillMissing.textContent = missingHhCount;
-  if (pillCompleted) pillCompleted.textContent = completedHhCount;
-  if (pillAll) pillAll.textContent = totalHhCount;
-}
-
-async function renderHouseholdTable() {
-  const tbody = document.getElementById('admin-household-table-body');
-  if (!tbody) return;
-
-  const list = await getGuestList();
-  tbody.innerHTML = '';
-
+function groupGuestsByHousehold(list) {
   const householdsMap = {};
   list.forEach(guest => {
     const hhKey = guest.household || 'Unassigned';
@@ -861,8 +884,73 @@ async function renderHouseholdTable() {
     if (guest.tier === GUEST_TIERS.ADMIN) householdsMap[hhKey].tier = GUEST_TIERS.ADMIN;
     else if (guest.tier === GUEST_TIERS.WEEKEND && householdsMap[hhKey].tier !== GUEST_TIERS.ADMIN) householdsMap[hhKey].tier = GUEST_TIERS.WEEKEND;
   });
+  return Object.values(householdsMap);
+}
 
-  const households = Object.values(householdsMap);
+async function renderAdminStats() {
+  const list = await getGuestList();
+  const rsvps = await getRsvpList();
+
+  const totalGuestsEl = document.getElementById('stat-total-guests');
+  const weekendCountEl = document.getElementById('stat-weekend-count');
+  const rsvpAcceptedEl = document.getElementById('stat-rsvp-accepted');
+  const totalHouseholdsEl = document.getElementById('stat-total-households');
+  const householdsMissingEl = document.getElementById('stat-households-missing');
+  const householdsCompletedEl = document.getElementById('stat-households-completed');
+
+  if (totalGuestsEl) totalGuestsEl.textContent = list.length;
+  if (weekendCountEl) weekendCountEl.textContent = list.filter(g => g.tier === GUEST_TIERS.WEEKEND || g.tier === GUEST_TIERS.ADMIN).length;
+  if (rsvpAcceptedEl) rsvpAcceptedEl.textContent = rsvps.filter(r => r.attendance === 'accept').length;
+
+  const allHh = groupGuestsByHousehold(list);
+  const totalHhCount = allHh.length;
+  const completedHhCount = allHh.filter(h => h.infoCompleted || (h.address && !!h.address.street)).length;
+  const missingHhCount = totalHhCount - completedHhCount;
+
+  if (totalHouseholdsEl) totalHouseholdsEl.textContent = totalHhCount;
+  if (householdsMissingEl) householdsMissingEl.textContent = missingHhCount;
+  if (householdsCompletedEl) householdsCompletedEl.textContent = completedHhCount;
+
+  const tabMissingBadge = document.getElementById('tab-missing-badge');
+  const tabPrinterBadge = document.getElementById('tab-printer-badge');
+  const tabInviteesBadge = document.getElementById('tab-invitees-badge');
+  const pillMissing = document.getElementById('pill-count-missing');
+  const pillCompleted = document.getElementById('pill-count-completed');
+  const pillAll = document.getElementById('pill-count-all');
+
+  if (tabMissingBadge) tabMissingBadge.textContent = `${missingHhCount} Missing`;
+  if (tabInviteesBadge) tabInviteesBadge.textContent = list.length;
+  if (pillMissing) pillMissing.textContent = missingHhCount;
+  if (pillCompleted) pillCompleted.textContent = completedHhCount;
+  if (pillAll) pillAll.textContent = totalHhCount;
+
+  // Printer view counts (exclude admin households)
+  const printerHh = allHh.filter(h => h.tier !== GUEST_TIERS.ADMIN);
+  const physicalCount = printerHh.filter(h => h.address && !!h.address.street).length;
+  const eviteCount = printerHh.length - physicalCount;
+  const missingHonorificCount = printerHh.filter(h => h.members.some(m => !(m.honorific || '').trim())).length;
+
+  const prBadge = document.getElementById('tab-printer-badge');
+  const prAll = document.getElementById('printer-count-all');
+  const prPhysical = document.getElementById('printer-count-physical');
+  const prEvite = document.getElementById('printer-count-evite');
+  const prMissingHon = document.getElementById('printer-count-missing-hon');
+
+  if (prBadge) prBadge.textContent = printerHh.length;
+  if (prAll) prAll.textContent = printerHh.length;
+  if (prPhysical) prPhysical.textContent = physicalCount;
+  if (prEvite) prEvite.textContent = eviteCount;
+  if (prMissingHon) prMissingHon.textContent = missingHonorificCount;
+}
+
+async function renderHouseholdTable() {
+  const tbody = document.getElementById('admin-household-table-body');
+  if (!tbody) return;
+
+  const list = await getGuestList();
+  tbody.innerHTML = '';
+
+  const households = groupGuestsByHousehold(list);
 
   // Column filter values
   const filterHhName = (document.getElementById('filter-hh-name')?.value || '').toLowerCase();
@@ -977,6 +1065,208 @@ async function renderHouseholdTable() {
   });
 }
 
+function formatInvitePreview(members) {
+  const parts = members.map(m => {
+    const hon = (m.honorific || '').trim();
+    return hon ? `${hon} ${m.name}` : m.name;
+  });
+  return parts.join(' & ');
+}
+
+async function renderPrinterTable() {
+  const tbody = document.getElementById('admin-printer-table-body');
+  if (!tbody) return;
+
+  const list = await getGuestList();
+  tbody.innerHTML = '';
+
+  const households = groupGuestsByHousehold(list)
+    .filter(h => h.tier !== GUEST_TIERS.ADMIN)
+    .sort((a, b) => a.household.localeCompare(b.household));
+
+  const filterHousehold = (document.getElementById('filter-pr-household')?.value || '').toLowerCase();
+  const filterDelivery = document.getElementById('filter-pr-delivery')?.value || '';
+  const filterMember = (document.getElementById('filter-pr-member')?.value || '').toLowerCase();
+  const filterAddress = (document.getElementById('filter-pr-address')?.value || '').toLowerCase();
+  const filterTier = document.getElementById('filter-pr-tier')?.value || '';
+
+  const filtered = households.filter(h => {
+    const hasAddress = !!(h.address && h.address.street && h.address.street.trim());
+    const deliveryType = hasAddress ? 'physical' : 'evite';
+    const hasMissingHonorific = h.members.some(m => !(m.honorific || '').trim());
+
+    if (currentPrinterQuickFilter === 'physical' && deliveryType !== 'physical') return false;
+    if (currentPrinterQuickFilter === 'evite' && deliveryType !== 'evite') return false;
+    if (currentPrinterQuickFilter === 'missing_honorific' && !hasMissingHonorific) return false;
+
+    if (filterDelivery && deliveryType !== filterDelivery) return false;
+    if (filterHousehold && !h.household.toLowerCase().includes(filterHousehold)) return false;
+    if (filterTier && h.tier !== filterTier) return false;
+
+    if (filterMember) {
+      const match = h.members.some(m =>
+        (m.name && m.name.toLowerCase().includes(filterMember)) ||
+        (m.honorific && m.honorific.toLowerCase().includes(filterMember))
+      );
+      if (!match) return false;
+    }
+
+    if (filterAddress) {
+      const a = h.address || {};
+      const emails = h.members.map(m => m.email || '').join(' ');
+      const searchable = `${a.street || ''} ${a.suite || ''} ${a.city || ''} ${a.state || ''} ${a.zip || ''} ${a.country || ''} ${emails}`.toLowerCase();
+      if (!searchable.includes(filterAddress)) return false;
+    }
+
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    const emptyRow = document.createElement('tr');
+    emptyRow.innerHTML = `<td colspan="6" style="text-align: center; padding: 2.5rem; color: var(--text-tertiary);">No households match active printer filters.</td>`;
+    tbody.appendChild(emptyRow);
+    return;
+  }
+
+  filtered.forEach(h => {
+    const a = h.address || {};
+    const hasAddress = !!(a.street && a.street.trim());
+
+    const deliveryHtml = hasAddress
+      ? '<span class="delivery-badge-physical">✉️ Physical Mail</span>'
+      : '<span class="delivery-badge-evite">📧 E-Vite Only</span>';
+
+    let destinationHtml = '';
+    if (hasAddress) {
+      destinationHtml = `
+        <div style="font-size: 0.8rem; line-height: 1.45;">
+          <div>${a.street}${a.suite ? ', ' + a.suite : ''}</div>
+          <div>${a.city || ''}${a.city && a.state ? ', ' : ''}${a.state || ''} ${a.zip || ''}</div>
+          ${a.country && a.country !== 'US' ? `<div style="color: var(--text-secondary); font-size: 0.72rem;">${a.country}</div>` : ''}
+        </div>
+      `;
+    } else {
+      const emails = [...new Set(h.members.map(m => m.email?.trim()).filter(Boolean))];
+      const phones = [...new Set(h.members.map(m => m.mobile?.trim()).filter(Boolean))];
+      if (emails.length > 0) {
+        destinationHtml = emails.map(e => `<div class="outreach-contact-item">✉ ${e}</div>`).join('');
+      } else if (phones.length > 0) {
+        destinationHtml = phones.map(p => `<div class="outreach-contact-item">📞 ${p}</div>`).join('');
+      } else {
+        destinationHtml = '<span style="color: #DC2626; font-size: 0.75rem;">No address or email on file</span>';
+      }
+    }
+
+    const membersHtml = h.members.map(m => {
+      const hon = (m.honorific || '').trim();
+      return `
+        <div class="printer-member-row">
+          <select class="printer-honorific-select ${hon ? '' : 'missing'}" data-guest-id="${m.id}" title="Select honorific for ${m.name}">
+            ${buildHonorificOptionsHtml(hon)}
+          </select>
+          <span class="printer-member-name">${m.name}</span>
+        </div>
+      `;
+    }).join('');
+
+    const previewHtml = `<span class="printer-preview-text" data-household="${h.household}" style="font-size: 0.8rem; color: var(--text-secondary);">${formatInvitePreview(h.members)}</span>`;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${h.household}</strong></td>
+      <td>${deliveryHtml}</td>
+      <td>${membersHtml}</td>
+      <td>${destinationHtml}</td>
+      <td>${previewHtml}</td>
+      <td><span class="badge-tier ${h.tier}">${(h.tier || '').toUpperCase()}</span></td>
+    `;
+
+    tbody.appendChild(tr);
+  });
+
+  // Attach instant auto-save listeners to honorific dropdowns
+  tbody.querySelectorAll('.printer-honorific-select').forEach(selectEl => {
+    selectEl.addEventListener('change', async (e) => {
+      const guestId = parseInt(e.target.getAttribute('data-guest-id'), 10);
+      const newHonorific = e.target.value;
+      const res = await updateGuestById(guestId, { honorific: newHonorific });
+
+      if (res.success) {
+        e.target.classList.remove('missing');
+        e.target.classList.add('saved');
+        setTimeout(() => {
+          e.target.classList.remove('saved');
+          if (!newHonorific) e.target.classList.add('missing');
+        }, 1000);
+
+        // Update preview text in the same row immediately
+        const row = e.target.closest('tr');
+        const previewEl = row?.querySelector('.printer-preview-text');
+        if (previewEl) {
+          const rowSelects = row.querySelectorAll('.printer-honorific-select');
+          const rowNames = row.querySelectorAll('.printer-member-name');
+          const previewParts = [];
+          rowSelects.forEach((sel, idx) => {
+            const hVal = sel.value.trim();
+            const nVal = rowNames[idx]?.textContent || '';
+            previewParts.push(hVal ? `${hVal} ${nVal}` : nVal);
+          });
+          previewEl.textContent = previewParts.join(' & ');
+        }
+
+        await renderAdminStats();
+        showToast('HONORIFIC SAVED');
+      } else {
+        showToast(`ERROR: ${(res.message || 'FAILED TO SAVE').toUpperCase()}`);
+      }
+    });
+  });
+}
+
+async function exportPrinterCSV() {
+  const list = await getGuestList();
+  const households = groupGuestsByHousehold(list)
+    .filter(h => h.tier !== GUEST_TIERS.ADMIN)
+    .sort((a, b) => a.household.localeCompare(b.household));
+
+  let csv = 'Household,Delivery_Type,Invite_Line_Preview,Members_Count,Members_Details,Street,Suite,City,State,Zip,Country,Emails,Tier\n';
+
+  households.forEach(h => {
+    const a = h.address || {};
+    const hasAddress = !!(a.street && a.street.trim());
+    const deliveryType = hasAddress ? 'Physical Mail' : 'E-Vite Only';
+    const preview = formatInvitePreview(h.members);
+    const memberDetails = h.members.map(m => `${m.honorific ? m.honorific + ' ' : ''}${m.name}`).join('; ');
+    const emails = [...new Set(h.members.map(m => m.email?.trim()).filter(Boolean))].join('; ');
+
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+    csv += [
+      esc(h.household),
+      esc(deliveryType),
+      esc(preview),
+      h.members.length,
+      esc(memberDetails),
+      esc(a.street || ''),
+      esc(a.suite || ''),
+      esc(a.city || ''),
+      esc(a.state || ''),
+      esc(a.zip || ''),
+      esc(a.country || 'US'),
+      esc(emails),
+      esc(h.tier)
+    ].join(',') + '\n';
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.setAttribute('href', url);
+  a.setAttribute('download', `Hannah_Ethan_Printer_List_${new Date().toISOString().slice(0,10)}.csv`);
+  a.click();
+  showToast('EXPORTED PRINTER INVITATION CSV');
+}
+
 async function renderAdminTable() {
   const tbody = document.getElementById('admin-guest-table-body');
   if (!tbody) return;
@@ -987,6 +1277,7 @@ async function renderAdminTable() {
 
   // Get active filter values
   const filterHousehold = (document.getElementById('filter-household')?.value || '').toLowerCase();
+  const filterHonorific = (document.getElementById('filter-honorific')?.value || '').toLowerCase();
   const filterName = (document.getElementById('filter-name')?.value || '').toLowerCase();
   const filterEmail = (document.getElementById('filter-email')?.value || '').toLowerCase();
   const filterMobile = (document.getElementById('filter-mobile')?.value || '').toLowerCase();
@@ -1000,6 +1291,7 @@ async function renderAdminTable() {
 
   const filteredList = list.filter(guest => {
     if (filterHousehold && !guest.household?.toLowerCase().includes(filterHousehold)) return false;
+    if (filterHonorific && !(guest.honorific || '').toLowerCase().includes(filterHonorific)) return false;
     if (filterName && !guest.name?.toLowerCase().includes(filterName)) return false;
     if (filterEmail && !guest.email?.toLowerCase().includes(filterEmail)) return false;
     if (filterMobile && !normalizePhone(guest.mobile).includes(normalizePhone(filterMobile))) return false;
@@ -1066,6 +1358,11 @@ async function renderAdminTable() {
       tr.innerHTML = `
         <td><input type="text" class="lookup-input grid-edit-household" value="${guest.household || ''}" style="width: 100px; text-align: left; padding: 4px; font-size: 0.8rem;"></td>
         <td>
+          <select class="lookup-input grid-edit-honorific" style="width: 75px; height: 32px; padding: 4px; font-size: 0.8rem;">
+            ${buildHonorificOptionsHtml(guest.honorific)}
+          </select>
+        </td>
+        <td>
           <input type="text" class="lookup-input grid-edit-first" value="${guest.firstName || ''}" placeholder="First" style="width: 70px; text-align: left; padding: 4px; font-size: 0.8rem; display: inline-block; margin-bottom: 2px;">
           <input type="text" class="lookup-input grid-edit-last" value="${guest.lastName || ''}" placeholder="Last" style="width: 70px; text-align: left; padding: 4px; font-size: 0.8rem; display: inline-block;">
         </td>
@@ -1097,6 +1394,7 @@ async function renderAdminTable() {
     } else {
       tr.innerHTML = `
         <td><strong>${guest.household || '—'}</strong></td>
+        <td>${guest.honorific || '—'}</td>
         <td><strong>${guest.name}</strong></td>
         <td>${guest.email || '—'}</td>
         <td>${guest.mobile || '—'}</td>
@@ -1140,6 +1438,7 @@ async function renderAdminTable() {
       const row = e.target.closest('tr');
 
       const household = row.querySelector('.grid-edit-household').value.trim();
+      const honorific = row.querySelector('.grid-edit-honorific').value;
       const firstName = row.querySelector('.grid-edit-first').value.trim();
       const lastName = row.querySelector('.grid-edit-last').value.trim();
       const email = row.querySelector('.grid-edit-email').value.trim();
@@ -1169,6 +1468,7 @@ async function renderAdminTable() {
 
       const updatedData = {
         household,
+        honorific,
         firstName,
         lastName,
         email,
@@ -1183,6 +1483,8 @@ async function renderAdminTable() {
         showToast('GUEST INFORMATION UPDATED');
         editingIdentifier = null;
         await renderAdminStats();
+        await renderHouseholdTable();
+        await renderPrinterTable();
         await renderAdminTable();
       } else {
         showToast(`ERROR: ${res.message.toUpperCase()}`);
@@ -1208,7 +1510,7 @@ async function exportGuestListCSV() {
   const list = await getGuestList();
   const rsvps = await getRsvpList();
 
-  let csv = 'Household,First_Name,Last_Name,Email,Mobile,Street,Suite,City,State,Zip,Country,Tier,Gift_Registry,Note,RSVP_Status,Meal_Selection,Dietary_Notes,Added_By,Added_At\n';
+  let csv = 'Household,Honorific,First_Name,Last_Name,Email,Mobile,Street,Suite,City,State,Zip,Country,Tier,Gift_Registry,Note,RSVP_Status,Meal_Selection,Dietary_Notes,Added_By,Added_At\n';
 
   list.forEach(g => {
     const r = rsvps.find(item => 
@@ -1225,7 +1527,7 @@ async function exportGuestListCSV() {
     const zip = g.address ? `"${(g.address.zip || '').replace(/"/g, '""')}"` : '""';
     const country = g.address ? `"${(g.address.country || '').replace(/"/g, '""')}"` : '""';
 
-    csv += `"${g.household || ''}","${g.firstName || ''}","${g.lastName || ''}","${g.email || ''}","${g.mobile || ''}",${street},${suite},${city},${state},${zip},${country},"${g.tier}","${g.giftRegistry ? 'Yes' : 'No'}","${g.note || ''}","${rsvpStatus}","${meal}",${dietary},"${g.addedBy || 'system'}","${g.addedAt || ''}"\n`;
+    csv += `"${g.household || ''}","${g.honorific || ''}","${g.firstName || ''}","${g.lastName || ''}","${g.email || ''}","${g.mobile || ''}",${street},${suite},${city},${state},${zip},${country},"${g.tier}","${g.giftRegistry ? 'Yes' : 'No'}","${g.note || ''}","${rsvpStatus}","${meal}",${dietary},"${g.addedBy || 'system'}","${g.addedAt || ''}"\n`;
   });
 
   const blob = new Blob([csv], { type: 'text/csv' });

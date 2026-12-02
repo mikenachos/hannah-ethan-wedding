@@ -180,6 +180,20 @@ export async function updateGuestDirectly(originalIdentifier, updatedGuestData) 
   }
 }
 
+export async function updateGuestById(id, updatedGuestData) {
+  try {
+    const res = await fetch('/api/guests/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, updatedGuestData })
+    });
+    return await res.json();
+  } catch (e) {
+    console.error('Failed to update guest by id', e);
+    return { success: false, message: e.message };
+  }
+}
+
 /* CSV Import Engine */
 export async function importGuestsFromCSV(csvText, addedBy) {
   const lines = csvText.split('\n');

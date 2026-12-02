@@ -123,6 +123,21 @@
         
         <form id="add-guest-form" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1.25rem; align-items: flex-end;">
           <div>
+            <label class="tracking-wider text-xs" style="display:block; margin-bottom: 0.35rem;">Honorific</label>
+            <select id="new-guest-honorific" class="lookup-input" style="width:100%; height: 42px;">
+              <option value="">— None —</option>
+              <option value="Mr.">Mr.</option>
+              <option value="Mrs.">Mrs.</option>
+              <option value="Ms.">Ms.</option>
+              <option value="Miss">Miss</option>
+              <option value="Dr.">Dr.</option>
+              <option value="Rabbi">Rabbi</option>
+              <option value="Cantor">Cantor</option>
+              <option value="Prof.">Prof.</option>
+            </select>
+          </div>
+
+          <div>
             <label class="tracking-wider text-xs" style="display:block; margin-bottom: 0.35rem;">First Name</label>
             <input type="text" id="new-guest-first" class="lookup-input" style="width:100%; text-align: left;" placeholder="First" required>
           </div>
@@ -199,6 +214,10 @@
             <span>🏠 Households View (Outreach Tracker)</span>
             <span class="tab-badge badge-alert" id="tab-missing-badge">0 Missing</span>
           </button>
+          <button type="button" class="view-tab-btn" id="tab-btn-printer">
+            <span>🖨️ Printer / Invitation List</span>
+            <span class="tab-badge" id="tab-printer-badge">0</span>
+          </button>
           <button type="button" class="view-tab-btn" id="tab-btn-invitees">
             <span>👤 Individual Invitees View</span>
             <span class="tab-badge" id="tab-invitees-badge">0</span>
@@ -209,6 +228,9 @@
           <div id="household-actions-bar" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
             <button type="button" class="btn-admin-action" id="btn-copy-missing-emails" title="Copy all emails for households missing address">📋 Copy Missing Emails</button>
             <button type="button" class="btn-admin-outline" id="btn-export-households-csv">↓ Export Households CSV</button>
+          </div>
+          <div id="printer-actions-bar" style="display: none; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+            <button type="button" class="btn-admin-action" id="btn-export-printer-csv">↓ Export Printer CSV</button>
           </div>
           <div id="invitee-actions-bar" style="display: none; align-items: center;">
             <button type="button" class="btn-admin-outline" id="export-csv-btn">↓ Export Invitee CSV</button>
@@ -269,13 +291,64 @@
         </div>
       </div>
 
-      <!-- VIEW 2: INDIVIDUAL INVITEE VIEW -->
+      <!-- VIEW 2: PRINTER / INVITATION LIST VIEW -->
+      <div id="view-printer-container" style="display: none;">
+        <!-- Quick Filter Pills -->
+        <div class="quick-filters-bar">
+          <span class="text-xs tracking-wider" style="color: var(--text-tertiary); margin-right: 0.5rem; text-transform: uppercase;">Delivery / Readiness:</span>
+          <button type="button" class="quick-filter-pill printer-filter-pill active" data-printer-filter="all">All Households (<span id="printer-count-all">0</span>)</button>
+          <button type="button" class="quick-filter-pill printer-filter-pill" data-printer-filter="physical">✉️ Physical Mail (<span id="printer-count-physical">0</span>)</button>
+          <button type="button" class="quick-filter-pill printer-filter-pill" data-printer-filter="evite">📧 E-Vite Only (<span id="printer-count-evite">0</span>)</button>
+          <button type="button" class="quick-filter-pill printer-filter-pill pill-alert" data-printer-filter="missing_honorific">⚠️ Missing Honorifics (<span id="printer-count-missing-hon">0</span>)</button>
+        </div>
+
+        <div class="admin-table-container">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th style="min-width: 160px;">Household</th>
+                <th style="min-width: 130px;">Delivery Type</th>
+                <th style="min-width: 310px;">Members &amp; Honorifics (Auto-Saves)</th>
+                <th style="min-width: 240px;">Mailing Address / E-Vite Contact</th>
+                <th style="min-width: 200px;">Invite Line Preview</th>
+                <th style="min-width: 100px;">Tier</th>
+              </tr>
+              <tr class="table-filters-row">
+                <td><input type="text" id="filter-pr-household" class="table-filter-input" placeholder="Filter Household..."></td>
+                <td>
+                  <select id="filter-pr-delivery" class="table-filter-input">
+                    <option value="">All Types</option>
+                    <option value="physical">Physical Mail</option>
+                    <option value="evite">E-Vite Only</option>
+                  </select>
+                </td>
+                <td><input type="text" id="filter-pr-member" class="table-filter-input" placeholder="Filter Member or Honorific..."></td>
+                <td><input type="text" id="filter-pr-address" class="table-filter-input" placeholder="Filter Address / Email..."></td>
+                <td></td>
+                <td>
+                  <select id="filter-pr-tier" class="table-filter-input">
+                    <option value="">All Tiers</option>
+                    <option value="weekend">Weekend</option>
+                    <option value="wedding_only">Wedding</option>
+                  </select>
+                </td>
+              </tr>
+            </thead>
+            <tbody id="admin-printer-table-body">
+              <!-- Rendered dynamically by app.js -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- VIEW 3: INDIVIDUAL INVITEE VIEW -->
       <div id="view-invitees-container" style="display: none;">
         <div class="admin-table-container">
           <table class="admin-table">
             <thead>
               <tr>
                 <th>Household</th>
+                <th>Honorific</th>
                 <th>Invitee Name</th>
                 <th>Email</th>
                 <th>Mobile</th>
@@ -290,6 +363,7 @@
               </tr>
               <tr class="table-filters-row">
                 <td><input type="text" id="filter-household" class="table-filter-input" placeholder="Filter Household..."></td>
+                <td><input type="text" id="filter-honorific" class="table-filter-input" placeholder="Title..."></td>
                 <td><input type="text" id="filter-name" class="table-filter-input" placeholder="Filter Name..."></td>
                 <td><input type="text" id="filter-email" class="table-filter-input" placeholder="Filter Email..."></td>
                 <td><input type="text" id="filter-mobile" class="table-filter-input" placeholder="Filter Phone..."></td>
