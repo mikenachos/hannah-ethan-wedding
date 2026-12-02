@@ -1065,12 +1065,88 @@ async function renderHouseholdTable() {
   });
 }
 
+function formatSingleMember(m) {
+  const first = (m.firstName || '').trim();
+  const last = (m.lastName || '').trim();
+  const hon = (m.honorific || '').trim();
+  if (first.toLowerCase() === 'guest') {
+    return 'and Guest';
+  }
+  return [hon, first, last].filter(Boolean).join(' ') || (m.name || '').trim();
+}
+
+function getCoupleLine(m1, m2) {
+  const l1 = (m1.lastName || '').trim();
+  const l2 = (m2.lastName || '').trim();
+  if (!l1 || !l2 || l1.toLowerCase() !== l2.toLowerCase()) return null;
+
+  const h1 = (m1.honorific || '').trim();
+  const h2 = (m2.honorific || '').trim();
+  const lastName = l1;
+
+  if (h1 === 'Dr.' && h2 === 'Dr.') {
+    return `Drs. ${lastName}`;
+  }
+
+  const primaryTitles = ['Rabbi', 'Cantor', 'Dr.', 'Prof.', 'Mr.'];
+  if (h1 === 'Mrs.' && primaryTitles.includes(h2)) {
+    return `${h2} and Mrs. ${lastName}`;
+  }
+  if (h2 === 'Mrs.' && primaryTitles.includes(h1)) {
+    return `${h1} and Mrs. ${lastName}`;
+  }
+
+  if ((h1 === 'Mr.' && h2 === 'Dr.') || (h1 === 'Dr.' && h2 === 'Mr.')) {
+    return `Mr. and Dr. ${lastName}`;
+  }
+
+  return null;
+}
+
 function formatInvitePreview(members) {
-  const parts = members.map(m => {
-    const hon = (m.honorific || '').trim();
-    return hon ? `${hon} ${m.name}` : m.name;
-  });
-  return parts.join(' & ');
+  if (!members || members.length === 0) return '';
+  if (members.length === 1) return formatSingleMember(members[0]);
+
+  // Try to find a married couple pair in the household
+  let coupleIdxA = -1;
+  let coupleIdxB = -1;
+  let coupleLine = null;
+
+  for (let i = 0; i < members.length && !coupleLine; i++) {
+    for (let j = i + 1; j < members.length; j++) {
+      const line = getCoupleLine(members[i], members[j]);
+      if (line) {
+        coupleIdxA = i;
+        coupleIdxB = j;
+        coupleLine = line;
+        break;
+      }
+    }
+  }
+
+  if (!coupleLine) {
+    return members.map(formatSingleMember).join('\n');
+  }
+
+  const lines = [coupleLine];
+  const remaining = members.filter((_, idx) => idx !== coupleIdxA && idx !== coupleIdxB);
+
+  if (remaining.length > 0) {
+    const coupleLast = (members[coupleIdxA].lastName || '').trim().toLowerCase();
+    const allSameLastOrGuest = remaining.every(m => {
+      const fn = (m.firstName || '').trim().toLowerCase();
+      const ln = (m.lastName || '').trim().toLowerCase();
+      return fn === 'guest' || ln === coupleLast;
+    });
+
+    if (remaining.length >= 2 && allSameLastOrGuest) {
+      lines.push('and Family');
+    } else {
+      remaining.forEach(m => lines.push(formatSingleMember(m)));
+    }
+  }
+
+  return lines.join('\n');
 }
 
 async function renderPrinterTable() {
@@ -1161,7 +1237,7 @@ async function renderPrinterTable() {
       const hon = (m.honorific || '').trim();
       return `
         <div class="printer-member-row">
-          <select class="printer-honorific-select ${hon ? '' : 'missing'}" data-guest-id="${m.id}" title="Select honorific for ${m.name}">
+          <select class="printer-honorific-select ${hon ? '' : 'missing'}" data-guest-id="${m.id}" data-first="${(m.firstName || '').replace(/"/g, '&quot;')}" data-last="${(m.lastName || '').replace(/"/g, '&quot;')}" data-name="${(m.name || '').replace(/"/g, '&quot;')}" title="Select honorific for ${m.name}">
             ${buildHonorificOptionsHtml(hon)}
           </select>
           <span class="printer-member-name">${m.name}</span>
@@ -1169,7 +1245,7 @@ async function renderPrinterTable() {
       `;
     }).join('');
 
-    const previewHtml = `<span class="printer-preview-text" data-household="${h.household}" style="font-size: 0.8rem; color: var(--text-secondary);">${formatInvitePreview(h.members)}</span>`;
+    const previewHtml = `<span class="printer-preview-text" data-household="${h.household}" style="font-size: 0.8rem; color: var(--text-primary); white-space: pre-line; line-height: 1.45;">${formatInvitePreview(h.members)}</span>`;
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
@@ -1199,19 +1275,18 @@ async function renderPrinterTable() {
           if (!newHonorific) e.target.classList.add('missing');
         }, 1000);
 
-        // Update preview text in the same row immediately
+        // Update preview text in the same row immediately using full formatting rules
         const row = e.target.closest('tr');
         const previewEl = row?.querySelector('.printer-preview-text');
         if (previewEl) {
           const rowSelects = row.querySelectorAll('.printer-honorific-select');
-          const rowNames = row.querySelectorAll('.printer-member-name');
-          const previewParts = [];
-          rowSelects.forEach((sel, idx) => {
-            const hVal = sel.value.trim();
-            const nVal = rowNames[idx]?.textContent || '';
-            previewParts.push(hVal ? `${hVal} ${nVal}` : nVal);
-          });
-          previewEl.textContent = previewParts.join(' & ');
+          const updatedMembers = Array.from(rowSelects).map(sel => ({
+            honorific: sel.value.trim(),
+            firstName: sel.getAttribute('data-first') || '',
+            lastName: sel.getAttribute('data-last') || '',
+            name: sel.getAttribute('data-name') || ''
+          }));
+          previewEl.textContent = formatInvitePreview(updatedMembers);
         }
 
         await renderAdminStats();
@@ -1223,38 +1298,56 @@ async function renderPrinterTable() {
   });
 }
 
+function formatPrinterAddress(a) {
+  if (!a || !a.street || !a.street.trim()) return 'Evite';
+  const line1 = `${a.street.trim()}${a.suite && a.suite.trim() ? ', ' + a.suite.trim() : ''}`;
+  const line2 = `${a.city ? a.city.trim() + ', ' : ''}${a.state ? a.state.trim() + ' ' : ''}${a.zip ? a.zip.trim() : ''}`.trim();
+  const lines = [line1, line2].filter(Boolean);
+  if (a.country && a.country.trim() && a.country.trim().toUpperCase() !== 'US') {
+    lines.push(a.country.trim());
+  }
+  return lines.join('\n');
+}
+
 async function exportPrinterCSV() {
   const list = await getGuestList();
   const households = groupGuestsByHousehold(list)
     .filter(h => h.tier !== GUEST_TIERS.ADMIN)
     .sort((a, b) => a.household.localeCompare(b.household));
 
-  let csv = 'Household,Delivery_Type,Invite_Line_Preview,Members_Count,Members_Details,Street,Suite,City,State,Zip,Country,Emails,Tier\n';
+  let csv = 'No.,Name,Address,Delivery_Type,Weekend,Amount,Phone_Email,Household,Street,Suite,City,State,Zip,Country\n';
 
-  households.forEach(h => {
+  households.forEach((h, idx) => {
     const a = h.address || {};
     const hasAddress = !!(a.street && a.street.trim());
-    const deliveryType = hasAddress ? 'Physical Mail' : 'E-Vite Only';
-    const preview = formatInvitePreview(h.members);
-    const memberDetails = h.members.map(m => `${m.honorific ? m.honorific + ' ' : ''}${m.name}`).join('; ');
-    const emails = [...new Set(h.members.map(m => m.email?.trim()).filter(Boolean))].join('; ');
+    const deliveryType = hasAddress ? 'Physical Mail' : 'Evite';
+    const inviteName = formatInvitePreview(h.members);
+    const formattedAddr = formatPrinterAddress(a);
+    const weekendFlag = h.tier === GUEST_TIERS.WEEKEND ? 'Y' : '';
+    const contacts = [
+      ...new Set([
+        ...h.members.map(m => m.mobile?.trim()).filter(Boolean),
+        ...h.members.map(m => m.email?.trim()).filter(Boolean)
+      ])
+    ].join('; ');
 
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
     csv += [
-      esc(h.household),
+      idx + 1,
+      esc(inviteName),
+      esc(formattedAddr),
       esc(deliveryType),
-      esc(preview),
+      esc(weekendFlag),
       h.members.length,
-      esc(memberDetails),
+      esc(contacts),
+      esc(h.household),
       esc(a.street || ''),
       esc(a.suite || ''),
       esc(a.city || ''),
       esc(a.state || ''),
       esc(a.zip || ''),
-      esc(a.country || 'US'),
-      esc(emails),
-      esc(h.tier)
+      esc(a.country || 'US')
     ].join(',') + '\n';
   });
 
