@@ -17,7 +17,8 @@ import {
   normalizePhone,
   importGuestsFromCSV,
   updateGuestDirectly,
-  updateGuestById
+  updateGuestById,
+  updateHouseholdInviteType
 } from './invitees.js';
 
 const HONORIFIC_OPTIONS = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Dr.', 'Rabbi', 'Cantor', 'Prof.'];
@@ -861,6 +862,14 @@ function initAdminConsole() {
   }
 }
 
+function getEffectiveDeliveryType(h) {
+  if (h.inviteType === 'physical' || h.inviteType === 'evite') {
+    return h.inviteType;
+  }
+  const hasAddress = !!(h.address && h.address.street && h.address.street.trim());
+  return hasAddress ? 'physical' : 'evite';
+}
+
 function groupGuestsByHousehold(list) {
   const householdsMap = {};
   list.forEach(guest => {
@@ -871,12 +880,16 @@ function groupGuestsByHousehold(list) {
         tier: guest.tier,
         address: guest.address || {},
         infoCompleted: false,
+        inviteType: guest.inviteType || '',
         members: []
       };
     }
     householdsMap[hhKey].members.push(guest);
     if (guest.infoCompleted) {
       householdsMap[hhKey].infoCompleted = true;
+    }
+    if (guest.inviteType && !householdsMap[hhKey].inviteType) {
+      householdsMap[hhKey].inviteType = guest.inviteType;
     }
     if (guest.address && guest.address.street && !householdsMap[hhKey].address.street) {
       householdsMap[hhKey].address = guest.address;
@@ -926,7 +939,7 @@ async function renderAdminStats() {
 
   // Printer view counts (exclude admin households)
   const printerHh = allHh.filter(h => h.tier !== GUEST_TIERS.ADMIN);
-  const physicalCount = printerHh.filter(h => h.address && !!h.address.street).length;
+  const physicalCount = printerHh.filter(h => getEffectiveDeliveryType(h) === 'physical').length;
   const eviteCount = printerHh.length - physicalCount;
   const missingHonorificCount = printerHh.filter(h => h.members.some(m => !(m.honorific || '').trim())).length;
 
@@ -1167,8 +1180,7 @@ async function renderPrinterTable() {
   const filterTier = document.getElementById('filter-pr-tier')?.value || '';
 
   const filtered = households.filter(h => {
-    const hasAddress = !!(h.address && h.address.street && h.address.street.trim());
-    const deliveryType = hasAddress ? 'physical' : 'evite';
+    const deliveryType = getEffectiveDeliveryType(h);
     const hasMissingHonorific = h.members.some(m => !(m.honorific || '').trim());
 
     if (currentPrinterQuickFilter === 'physical' && deliveryType !== 'physical') return false;
@@ -1207,20 +1219,31 @@ async function renderPrinterTable() {
   filtered.forEach(h => {
     const a = h.address || {};
     const hasAddress = !!(a.street && a.street.trim());
+    const effectiveType = getEffectiveDeliveryType(h);
+    const autoLabel = hasAddress ? 'Auto (Physical)' : 'Auto (E-Vite)';
+    const curOverride = h.inviteType || '';
 
-    const deliveryHtml = hasAddress
-      ? '<span class="delivery-badge-physical">✉️ Physical Mail</span>'
-      : '<span class="delivery-badge-evite">📧 E-Vite Only</span>';
+    const deliveryHtml = `
+      <select class="printer-invite-type-select ${effectiveType === 'physical' ? 'type-physical' : 'type-evite'}" data-household="${(h.household || '').replace(/"/g, '&quot;')}" data-has-address="${hasAddress ? '1' : '0'}" title="Override invite delivery type for ${h.household}">
+        <option value="" ${curOverride === '' ? 'selected' : ''}>${autoLabel}</option>
+        <option value="physical" ${curOverride === 'physical' ? 'selected' : ''}>✉️ Physical Mail</option>
+        <option value="evite" ${curOverride === 'evite' ? 'selected' : ''}>📧 E-Vite Only</option>
+      </select>
+    `;
 
     let destinationHtml = '';
-    if (hasAddress) {
-      destinationHtml = `
-        <div style="font-size: 0.8rem; line-height: 1.45;">
-          <div>${a.street}${a.suite ? ', ' + a.suite : ''}</div>
-          <div>${a.city || ''}${a.city && a.state ? ', ' : ''}${a.state || ''} ${a.zip || ''}</div>
-          ${a.country && a.country !== 'US' ? `<div style="color: var(--text-secondary); font-size: 0.72rem;">${a.country}</div>` : ''}
-        </div>
-      `;
+    if (effectiveType === 'physical') {
+      if (hasAddress) {
+        destinationHtml = `
+          <div style="font-size: 0.8rem; line-height: 1.45;">
+            <div>${a.street}${a.suite ? ', ' + a.suite : ''}</div>
+            <div>${a.city || ''}${a.city && a.state ? ', ' : ''}${a.state || ''} ${a.zip || ''}</div>
+            ${a.country && a.country !== 'US' ? `<div style="color: var(--text-secondary); font-size: 0.72rem;">${a.country}</div>` : ''}
+          </div>
+        `;
+      } else {
+        destinationHtml = '<span style="color: #DC2626; font-size: 0.75rem; font-weight: 500;">⚠️ Physical selected, but no street address</span>';
+      }
     } else {
       const emails = [...new Set(h.members.map(m => m.email?.trim()).filter(Boolean))];
       const phones = [...new Set(h.members.map(m => m.mobile?.trim()).filter(Boolean))];
@@ -1230,6 +1253,9 @@ async function renderPrinterTable() {
         destinationHtml = phones.map(p => `<div class="outreach-contact-item">📞 ${p}</div>`).join('');
       } else {
         destinationHtml = '<span style="color: #DC2626; font-size: 0.75rem;">No address or email on file</span>';
+      }
+      if (hasAddress) {
+        destinationHtml += `<div style="color: var(--text-tertiary); font-size: 0.7rem; margin-top: 0.25rem;">Address on file: ${a.street}, ${a.city || ''} ${a.state || ''}</div>`;
       }
     }
 
@@ -1296,6 +1322,22 @@ async function renderPrinterTable() {
       }
     });
   });
+
+  // Attach instant auto-save listeners to invite type dropdowns
+  tbody.querySelectorAll('.printer-invite-type-select').forEach(selectEl => {
+    selectEl.addEventListener('change', async (e) => {
+      const hhId = e.target.getAttribute('data-household');
+      const newType = e.target.value;
+      const res = await updateHouseholdInviteType(hhId, newType);
+      if (res.success) {
+        await renderAdminStats();
+        await renderPrinterTable();
+        showToast('INVITE TYPE SAVED');
+      } else {
+        showToast(`ERROR: ${(res.message || 'FAILED TO SAVE').toUpperCase()}`);
+      }
+    });
+  });
 }
 
 function formatPrinterAddress(a) {
@@ -1319,10 +1361,10 @@ async function exportPrinterCSV() {
 
   households.forEach((h, idx) => {
     const a = h.address || {};
-    const hasAddress = !!(a.street && a.street.trim());
-    const deliveryType = hasAddress ? 'Physical Mail' : 'Evite';
+    const effectiveType = getEffectiveDeliveryType(h);
+    const deliveryType = effectiveType === 'physical' ? 'Physical Mail' : 'Evite';
     const inviteName = formatInvitePreview(h.members);
-    const formattedAddr = formatPrinterAddress(a);
+    const formattedAddr = effectiveType === 'physical' ? formatPrinterAddress(a) : 'Evite';
     const weekendFlag = h.tier === GUEST_TIERS.WEEKEND ? 'Y' : '';
     const contacts = [
       ...new Set([

@@ -194,6 +194,20 @@ export async function updateGuestById(id, updatedGuestData) {
   }
 }
 
+export async function updateHouseholdInviteType(householdId, inviteType) {
+  try {
+    const res = await fetch('/api/household/invite-type', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ householdId, inviteType })
+    });
+    return await res.json();
+  } catch (e) {
+    console.error('Failed to update household invite type', e);
+    return { success: false, message: e.message };
+  }
+}
+
 /* CSV Import Engine */
 export async function importGuestsFromCSV(csvText, addedBy) {
   const lines = csvText.split('\n');

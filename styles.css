@@ -1489,5 +1489,34 @@ h1, h2, h3, h4, .font-serif {
   color: var(--text-primary);
 }
 
+.printer-invite-type-select {
+  padding: 0.3rem 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--border-medium);
+  border-radius: 3px;
+  font-family: inherit;
+  cursor: pointer;
+  min-width: 130px;
+}
+
+.printer-invite-type-select.type-physical {
+  background-color: #EFF6FF;
+  color: #1D4ED8;
+  border-color: #BFDBFE;
+}
+
+.printer-invite-type-select.type-evite {
+  background-color: #FEF3C7;
+  color: #B45309;
+  border-color: #FDE68A;
+}
+
+.printer-invite-type-select.saved {
+  border-color: #10B981;
+  background-color: #ECFDF5;
+  color: #059669;
+}
+
 
 

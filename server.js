@@ -57,7 +57,8 @@ async function initDb() {
       addedBy TEXT DEFAULT 'system',
       addedAt TEXT,
       giftRegistry INTEGER DEFAULT 0,
-      honorific TEXT DEFAULT ''
+      honorific TEXT DEFAULT '',
+      inviteType TEXT DEFAULT ''
     )
   `);
 
@@ -94,6 +95,9 @@ async function initDb() {
   } catch (e) { /* already exists */ }
   try {
     await db.exec("ALTER TABLE guests ADD COLUMN honorific TEXT DEFAULT ''");
+  } catch (e) { /* already exists */ }
+  try {
+    await db.exec("ALTER TABLE guests ADD COLUMN inviteType TEXT DEFAULT ''");
   } catch (e) { /* already exists */ }
 
   // Backfill existing records with default timestamp if blank
@@ -236,7 +240,8 @@ app.get('/api/guests', async (req, res) => {
       addedBy: r.addedBy || 'system',
       addedAt: r.addedAt || '',
       giftRegistry: !!r.giftRegistry,
-      honorific: r.honorific || ''
+      honorific: r.honorific || '',
+      inviteType: r.inviteType || ''
     }));
     res.json(mapped);
   } catch (error) {
@@ -420,10 +425,28 @@ app.post('/api/household/update', async (req, res) => {
       addedBy: r.addedBy || 'system',
       addedAt: r.addedAt || '',
       giftRegistry: !!r.giftRegistry,
-      honorific: r.honorific || ''
+      honorific: r.honorific || '',
+      inviteType: r.inviteType || ''
     }));
     
     res.json({ success: true, guests: mapped });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/household/invite-type', async (req, res) => {
+  try {
+    const { householdId, inviteType } = req.body;
+    if (!householdId) {
+      return res.status(400).json({ success: false, message: 'householdId is required' });
+    }
+    const cleanType = ['physical', 'evite'].includes(inviteType) ? inviteType : '';
+    await db.run(
+      'UPDATE guests SET inviteType = ? WHERE household = ?',
+      cleanType, householdId
+    );
+    res.json({ success: true, inviteType: cleanType });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
